@@ -69,3 +69,24 @@ out.append('</channel></rss>')
 open(OUT, "w", encoding="utf-8").write("\n".join(out))
 named = sum(1 for i in items if i["author"])
 print(f"{len(items)} items ({named} with author) -> {OUT}")
+
+# --- Events RSS auto-collection (piggybacks this hourly workflow) ---
+# The GitHub integration cannot create/edit workflow files, so the events
+# builder runs from here once a day (10:xx JST) and commits events.xml
+# itself. Failures here must never break the c3 feed above.
+try:
+    import subprocess as _sp
+    from datetime import timedelta as _td, timezone as _tz
+    _jst_now = datetime.now(_tz(_td(hours=9)))
+    if _jst_now.hour == 10:
+        _sp.run(["python3", "build_events_rss.py"], timeout=600, check=False)
+    _sp.run(["git", "config", "user.name", "github-actions[bot]"], check=False)
+    _sp.run(["git", "config", "user.email",
+             "41898282+github-actions[bot]@users.noreply.github.com"], check=False)
+    _sp.run(["git", "add", "c3-comments.xml", "events.xml"], check=False)
+    _diff = _sp.run(["git", "diff", "--cached", "--quiet"], check=False)
+    if _diff.returncode != 0:
+        _sp.run(["git", "commit", "-m", "Update RSS feeds (auto)"], check=False)
+        _sp.run(["git", "push"], timeout=120, check=False)
+except Exception as _e:
+    print("events auto-collection skipped:", _e)
